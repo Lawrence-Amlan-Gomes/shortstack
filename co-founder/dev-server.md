@@ -6,9 +6,10 @@ Tracks the local dev server a co-founder session started, so it can be found and
 
 ## Current state
 
-**Status:** not running
+**Status:** running on port 4000 (PID 27534, started 2026-12-01 by the Claude Code co-founder session, `PORT=4000 npm run dev`)
 
-- 2026-11-01 Claude Code session started `PORT=4000 npm run dev` (nodemon + ts-node) and killed it at End Today; port 4000 verified clear.
+- 2026-12-01 Claude Code session started `PORT=4000 npm run dev` (nodemon + ts-node). Kill PID 27534 at End Today and set this back to "not running."
+- `.env` has no `PORT`, so a bare `npm run dev` does not land on 4000. Always pass `PORT=4000`.
 - Local dev shares the production Upstash Redis, so a running local worker spends the same 500k/month quota. Stop it when not actively developing.
 
 ## Root cause of an earlier session's failure (fixed 2026-10-09)
@@ -24,6 +25,6 @@ Both now live in local `.env` (never committed). Local dev now talks to the same
 ## Notes carried over for next session
 
 - Ports 3000 and 3001 have historically been occupied by Lawrence's *other* local projects (a Next.js app, and a Node+Express curriculum app using NextAuth) — check before assuming either is free. Port 4000 is the backend's usual local port.
-- Local dev normally runs single-port: build the client (`npm run build` inside `client/`), then `npm run dev` (or `PORT=<port> npm run dev`) from the repo root — Express serves `client/dist` directly via `express.static`. Vite dev server on `:5173` is available in parallel for hot-reload frontend iteration, on request — if used, check `client/vite.config.ts`'s proxy target matches the backend's actual port first (it has drifted stale before).
+- Local dev normally runs single-port: build the client (`npm run build` inside `client/`), then `PORT=4000 npm run dev` from the repo root — Express serves `client/dist` directly via `express.static`. Vite dev server on `:5173` is available in parallel for hot-reload frontend iteration, on request — if used, check `client/vite.config.ts`'s proxy target matches the backend's actual port first (it has drifted stale before).
 - `.env` changes require a manual server restart — nodemon only watches `src/**/*.ts`, not `.env`.
-- `npm test` needs a local Redis (`.env.test` uses `redis://`); none is installed on this machine, so the suite could not be run this session.
+- `npm test` needs a local Redis (`.env.test` uses `redis://`); none is installed on this machine, so the suite could not be run.

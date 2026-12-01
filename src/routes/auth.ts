@@ -35,15 +35,15 @@ async function issueRefreshToken(userId: number): Promise<string> {
 }
 
 const RegisterSchema = z.object({
-  email: z.string().email(),
-  password: z.string().min(8),
-  app: z.string().min(1),
+  email: z.string().email().max(254),
+  password: z.string().min(8).max(128),
+  app: z.string().min(1).max(50),
 });
 
 const LoginSchema = z.object({
-  email: z.string().email(),
-  password: z.string().min(1),
-  app: z.string().min(1),
+  email: z.string().email().max(254),
+  password: z.string().min(1).max(128),
+  app: z.string().min(1).max(50),
 });
 
 authRouter.post('/register', async (req: Request, res: Response) => {

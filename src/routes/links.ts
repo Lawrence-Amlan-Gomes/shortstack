@@ -1,15 +1,32 @@
-import { Router, Request, Response } from 'express';
+import { Router, Request, Response, RequestHandler } from 'express';
 import { z } from 'zod';
 import { pool } from '../db/pool';
 import { redis } from '../redis/client';
 import { clickQueue } from '../queues/clickQueue';
 import { optionalAuthenticate, AuthedRequest } from '../middleware/authenticate';
+import { limitDaily } from '../middleware/dailyBudget';
+import { takeLookup, takeClickRecord } from '../budgets';
 
 export const linkRouter = Router();
 
 const CreateLinkSchema = z.object({
-  url: z.string().url(),
+  url: z.string().url().max(2048), // bounds Neon storage and Redis memory per link
 });
+
+// Generated slugs are base36 and fit VARCHAR(10). Rejecting everything else first
+// keeps bot probes (/wp-login.php, /robots.txt) off Redis, Postgres and the budget.
+const SLUG_PATTERN = /^[a-z0-9]{1,10}$/;
+
+export const guardSlugLookup = [
+  ((req, res, next) => {
+    if (!SLUG_PATTERN.test(String(req.params.slug))) {
+      res.status(404).json({ error: 'link not found' });
+      return;
+    }
+    next();
+  }) as RequestHandler,
+  limitDaily(takeLookup),
+];
 
 const MAX_SLUG_ATTEMPTS = 5;
 
@@ -34,6 +51,11 @@ async function insertLinkWithUniqueSlug(url: string, userId: number | null): Pro
   throw new Error('unreachable');
 }
 
+// Analytics is the expensive part of a redirect, so it is what gets dropped first.
+async function recordClick(slug: string): Promise<void> {
+  if (takeClickRecord()) await clickQueue.add('record-click', { slug });
+}
+
 // Shared by the root-level `/:slug` redirect (app.ts) and this router's `/:slug` —
 // cache-aside lookup + async click recording, one implementation instead of two.
 export async function resolveSlug(
@@ -41,7 +63,7 @@ export async function resolveSlug(
 ): Promise<{ url: string; cacheStatus: 'HIT' | 'MISS' } | null> {
   const cached = await redis.get(`slug:${slug}`);
   if (cached) {
-    await clickQueue.add('record-click', { slug });
+    await recordClick(slug);
     return { url: cached, cacheStatus: 'HIT' };
   }
 
@@ -55,7 +77,7 @@ export async function resolveSlug(
 
   const url = result.rows[0].url;
   await redis.set(`slug:${slug}`, url, 'EX', 86400);
-  await clickQueue.add('record-click', { slug });
+  await recordClick(slug);
   return { url, cacheStatus: 'MISS' };
 }
 
@@ -78,7 +100,7 @@ linkRouter.post('/', optionalAuthenticate, async (req: Request, res: Response) =
   res.status(201).json({ slug: savedSlug, short: `${base}/${savedSlug}` });
 });
 
-linkRouter.get('/:slug', async (req: Request<{ slug: string }>, res: Response) => {
+linkRouter.get('/:slug', guardSlugLookup, async (req: Request<{ slug: string }>, res: Response) => {
   const { slug } = req.params;
   const result = await resolveSlug(slug);
 
@@ -91,7 +113,7 @@ linkRouter.get('/:slug', async (req: Request<{ slug: string }>, res: Response) =
   res.redirect(301, result.url);
 });
 
-linkRouter.get('/:slug/stats', async (req: Request<{ slug: string }>, res: Response) => {
+linkRouter.get('/:slug/stats', guardSlugLookup, async (req: Request<{ slug: string }>, res: Response) => {
   const { slug } = req.params;
 
   const linkResult = await pool.query('SELECT 1 FROM links WHERE slug = $1', [slug]);

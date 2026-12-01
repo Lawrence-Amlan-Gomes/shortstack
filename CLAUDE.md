@@ -4,6 +4,10 @@
 
 URL shortener with click analytics. Built to learn elite backend engineering: Express → PostgreSQL → Docker → Redis → BullMQ → Nginx → Kafka → CDN → load balancing → VPS deploy.
 
+## Strict Rule: $0
+
+This project must not cost Lawrence any money (set 2026-12-01). Never add a payment card, enable a paid plan, add-on or auto-upgrade, renew or buy a domain, or add a paid service. Check new features for free-tier quota use before shipping. If something has cost potential, flag it and do not proceed.
+
 ## Current Phase
 
 **Live on the new Free stack (verified 2026-10-10).** ShortStack runs at https://shortstack.lawrenceamlangomes.com on Render Free, Neon Free PostgreSQL, and Upstash Free Redis/BullMQ. Coolify is no longer used. The database was reset with no old data imported. The original hostname serves ShortStack over HTTPS without a Porkbun redirect. See `MIGRATION.md` for resource IDs, verification, and shared Codex/Claude access.
@@ -29,7 +33,8 @@ Porkbun MCP is intentionally absent from global Codex and Claude Code startup co
 - **Middleware:** `src/middleware/errorHandler.ts`, `src/middleware/authenticate.ts` (`authenticate` — strict, 401 on missing/invalid token, currently unused by any route; `optionalAuthenticate` — never blocks, used by `POST /api/links`), `cors`, `express.static`
 - **Database:** PostgreSQL via `pg` pool — `src/db/pool.ts`
 - **Cache:** Redis via `ioredis` — `src/redis/client.ts` (cache-aside on slug lookups, 24h TTL). Also exports `redisConnection` config for BullMQ
-- **Queue:** BullMQ — `src/queues/clickQueue.ts` (producer), `src/workers/clickWorker.ts` (consumer). Click recording async — job enqueued on redirect, worker INSERTs into DB. Worker starts in-process at boot. Worker polling is deliberately throttled (`drainDelay: 60`, `stalledInterval: 5 min`) to stay under Upstash Free's 500k commands/month; do not revert to BullMQ defaults (~17k idle commands/day). Deployed 2026-11-01 (`12d7df9`); daily usage after the fix not yet confirmed.
+- **Queue:** BullMQ — `src/queues/clickQueue.ts` (producer), `src/workers/clickWorker.ts` (consumer). Click recording async — job enqueued on redirect, worker INSERTs into DB. Worker starts in-process at boot. Worker polling is deliberately throttled (`drainDelay: 60`, `stalledInterval: 5 min`) to stay under Upstash Free's 500k commands/month; do not revert to BullMQ defaults (~17k idle commands/day). Deployed 2026-11-01 (`12d7df9`); verified 2026-12-01 at 1,281–2,172 commands/day (11-24..11-30).
+- **Usage limits:** `src/budgets.ts` holds global in-memory daily caps (2,000 lookups, 250 recorded clicks, 100 link creations, 200 auth requests) sized for the free quotas; `src/middleware/dailyBudget.ts` implements them. Past the click cap, redirects still work but are not recorded. Malformed slugs get 404 before touching Redis or Postgres. Request bodies are capped at 10kb, URLs at 2,048 characters, finished BullMQ jobs at 100. Any new route that reaches Redis or Postgres needs a cap. Written 2026-12-01; check `co-founder/session-state.md` for deploy status.
 - **Migration:** `src/db/migrate.ts` — runs on boot, creates `links`, `clicks`, `users`, `refresh_tokens` tables. `links.user_id` (nullable, `REFERENCES users(id)`) added Session 13. `refresh_tokens` (`user_id`, `token_hash`, `expires_at`, `revoked_at`) added Session 15 — stores only the SHA-256 hash of each refresh token, never the raw value
 - **Testing:** `src/tests/links.test.ts` — Jest + Supertest against a real Postgres test DB and real Redis (not mocked), including the BullMQ worker actually running so click recording is verified end-to-end, not just the enqueue side. 21 tests. `npm test` (needs `.env.test`, see `.env.test.example`; `npm run test:setup` creates the test DB once)
 - **Observability:** Bull Board at `/admin/queues` — queue UI, protected by `express-basic-auth` (reads `BULL_BOARD_USER` / `BULL_BOARD_PASSWORD` env vars)
@@ -87,6 +92,7 @@ Porkbun MCP is intentionally absent from global Codex and Claude Code startup co
 | Refresh tokens stored as SHA-256 hash, not raw | Same principle as password hashing — if the DB ever leaks, stored tokens are useless to an attacker. SHA-256 (not bcrypt) is fine here since the input is already random and unguessable, not a human-chosen secret | 2026-07-31 |
 | Refresh token rotation (one-time use) | Every successful `/refresh` call revokes the old token and issues a new one. Reuse of an already-rotated token is treated as a theft signal (401, distinct error), not a normal retry | 2026-07-31 |
 | BullMQ worker `drainDelay: 60`, `stalledInterval: 5 min` | Upstash Free caps at 500k commands/month and bills idle polling. Defaults (5s blocking read, 30s stalled check) cost ~17k commands/day with zero traffic and hit the cap on ~2026-10-29 (limit emails 10-29 and 11-01). New jobs wake the worker via the marker key, so no click latency added. Local dev shares the production Redis, so a running local server spends the same quota | 2026-11-01 |
+| Global daily usage caps, in memory | $0 rule. Per-IP limits cannot bound total usage, and Redis-backed counters would spend the quota they protect. Trade-off: heavy abuse can use up the day's allowance for everyone, and counts reset on restart | 2026-12-01 |
 | Landing page split into two full-viewport sections | Shorten form (`.hero`) and system architecture diagram (`.architecture`) each get their own `100vh` section instead of one continuously-scrolling page — matches the "one clear thing per screen" presentation style requested for the diagram | 2026-07-31 |
 
 ## Skills

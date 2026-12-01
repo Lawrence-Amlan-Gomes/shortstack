@@ -1,5 +1,7 @@
 # ShortStack agent handoff
 
+**Strict rule:** this project must not cost Lawrence any money. See "Strict Rule: $0" in `CLAUDE.md`.
+
 Read `CLAUDE.md` and `MIGRATION.md` before migration work. This repository is shared by Codex and Claude.
 
 The co-founder role defined in `skill_coFounder.md` applies in either client. A future Claude Code session and a future Codex session must inherit the same project decisions and handoff state.
